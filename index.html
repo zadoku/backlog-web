@@ -1,0 +1,239 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Backlog Tracker</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <!-- Pantalla de Login -->
+  <section id="auth-screen" class="auth-screen">
+    <div class="auth-card">
+      <h1>Backlog Tracker</h1>
+      <p>Ordena tu biblioteca por eficiencia (Nota / Horas), registra tus partidas y guarda tus notas.</p>
+      <div id="config-warning" class="alert-box hidden">
+        Falta pegar tu configuración de Firebase en <code>app.js</code> (objeto <code>FIREBASE_CONFIG</code>).
+      </div>
+      <button id="btn-login" class="btn btn-primary btn-lg">Entrar con Google</button>
+    </div>
+  </section>
+
+  <!-- Aplicación Principal -->
+  <div id="app-shell" class="app-shell hidden">
+    <header class="topbar">
+      <div class="brand">
+        <span class="brand-title">Backlog Tracker</span>
+        <span id="user-badge" class="badge"></span>
+      </div>
+      <nav class="tabs" role="tablist">
+        <button class="tab active" data-tab="backlog">Pendientes <span id="count-backlog" class="pill">0</span></button>
+        <button class="tab" data-tab="playing">Jugando <span id="count-playing" class="pill">0</span></button>
+        <button class="tab" data-tab="history">Completados <span id="count-completed" class="pill">0</span></button>
+        <button class="tab" data-tab="import">+ Importar / Añadir</button>
+      </nav>
+      <button id="btn-logout" class="btn btn-ghost btn-sm">Salir</button>
+    </header>
+
+    <main class="container">
+      <!-- PESTAÑA 1: PENDIENTES (RANKING) -->
+      <section id="tab-backlog" class="tab-panel active">
+        <div class="controls-bar">
+          <div class="control-group">
+            <label for="sel-score-source">Nota base</label>
+            <select id="sel-score-source">
+              <option value="metacritic">Metacritic (respaldo RAWG)</option>
+              <option value="rawg">Usuarios RAWG</option>
+            </select>
+          </div>
+
+          <div class="control-group">
+            <label for="sel-formula">Fórmula ranking</label>
+            <select id="sel-formula">
+              <option value="smoothed">Suavizada: (Nota/10)² / √(Horas+4)</option>
+              <option value="classic">Clásica Betto: Nota / Horas</option>
+            </select>
+          </div>
+
+          <div class="control-group">
+            <label for="sel-duration">Duración HLTB</label>
+            <select id="sel-duration">
+              <option value="main">Historia principal</option>
+              <option value="extra">Principal + Extras</option>
+            </select>
+          </div>
+
+          <div class="control-group grow">
+            <label for="inp-search-backlog">Buscar</label>
+            <input type="text" id="inp-search-backlog" placeholder="Filtrar por título..." />
+          </div>
+
+          <label class="checkbox-inline">
+            <input type="checkbox" id="chk-hide-no-hours" />
+            Ocultar sin duración
+          </label>
+        </div>
+
+        <div id="backlog-list" class="game-list"></div>
+      </section>
+
+      <!-- PESTAÑA 2: JUGANDO -->
+      <section id="tab-playing" class="tab-panel">
+        <div class="section-header">
+          <div>
+            <h2>En curso</h2>
+            <p class="muted">Apunta dónde lo dejaste para retomar sin fricción.</p>
+          </div>
+          <button id="btn-sync-steam-hours" class="btn btn-secondary">↻ Sincronizar horas de Steam</button>
+        </div>
+        <div id="playing-list" class="playing-grid"></div>
+      </section>
+
+      <!-- PESTAÑA 3: COMPLETADOS E HISTORIAL -->
+      <section id="tab-history" class="tab-panel">
+        <div class="stats-grid" id="history-stats"></div>
+
+        <div class="controls-bar">
+          <div class="control-group">
+            <label for="sel-history-status">Mostrar</label>
+            <select id="sel-history-status">
+              <option value="completed">Completados</option>
+              <option value="dropped">Descartados (Regla 3h)</option>
+            </select>
+          </div>
+          <div class="control-group">
+            <label for="sel-history-year">Año</label>
+            <select id="sel-history-year">
+              <option value="all">Todos los años</option>
+            </select>
+          </div>
+        </div>
+
+        <div id="history-list" class="history-list"></div>
+      </section>
+
+      <!-- PESTAÑA 4: IMPORTAR / AÑADIR -->
+      <section id="tab-import" class="tab-panel">
+        <!-- Barra de progreso global de importación -->
+        <div id="import-progress-box" class="card progress-box hidden">
+          <div class="progress-header">
+            <strong id="import-progress-label">Importando juegos...</strong>
+            <span id="import-progress-count">0 / 0</span>
+          </div>
+          <div class="progress-track">
+            <div id="import-progress-fill" class="progress-fill"></div>
+          </div>
+        </div>
+
+        <div class="import-grid">
+          <!-- Bloque Steam -->
+          <div class="card">
+            <h3>1. Sincronizar biblioteca de Steam</h3>
+            <p class="muted">Introduce tu SteamID64, URL de perfil o nombre personalizado (con detalles de juegos públicos).</p>
+            <div class="inline-form">
+              <input type="text" id="inp-steam-id" placeholder="Ej: https://steamcommunity.com/id/tu_usuario" />
+              <button id="btn-fetch-steam" class="btn btn-primary">Cargar juegos</button>
+            </div>
+            <p id="steam-feedback" class="feedback-text"></p>
+
+            <div id="steam-selector" class="steam-selector hidden">
+              <div class="steam-toolbar">
+                <input type="text" id="inp-steam-filter" placeholder="Filtrar biblioteca..." />
+                <button id="btn-steam-select-unplayed" class="btn btn-ghost btn-sm">Marcar &lt; 2h</button>
+                <button id="btn-steam-select-none" class="btn btn-ghost btn-sm">Limpiar</button>
+              </div>
+              <div id="steam-games-checklist" class="checklist"></div>
+              <button id="btn-import-steam-selected" class="btn btn-primary full-width">
+                Importar seleccionados
+              </button>
+            </div>
+          </div>
+
+          <!-- Bloque Lista / GG.deals / Manual -->
+          <div class="import-side">
+            <div class="card">
+              <h3>2. Añadir juego suelto</h3>
+              <p class="muted">Busca cualquier juego de Epic, GOG, consola o PC.</p>
+              <div class="inline-form">
+                <input type="text" id="inp-single-game" placeholder="Ej: Alan Wake 2" />
+                <select id="sel-single-platform">
+                  <option value="GOG / Epic">GOG / Epic</option>
+                  <option value="Steam">Steam</option>
+                  <option value="Consola / Otro">Consola / Otro</option>
+                </select>
+                <button id="btn-add-single" class="btn btn-primary">Añadir</button>
+              </div>
+            </div>
+
+            <div class="card">
+              <h3>3. Pegar lista (GG.deals / CSV / Texto)</h3>
+              <p class="muted">Pega un título por línea o un CSV exportado. Se buscarán nota y horas automáticamente.</p>
+              <textarea id="txt-bulk-list" rows="6" placeholder="Disco Elysium&#10;Outer Wilds&#10;Hollow Knight"></textarea>
+              <button id="btn-import-bulk" class="btn btn-secondary full-width" style="margin-top: 10px;">
+                Procesar e importar lista
+              </button>
+            </div>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- MODAL: EDITAR NOTA / HORAS -->
+  <div id="modal-edit" class="modal hidden">
+    <div class="modal-content">
+      <h3 id="edit-modal-title">Editar datos del juego</h3>
+      <input type="hidden" id="edit-game-id" />
+      <div class="form-field">
+        <label for="edit-custom-score">Nota personalizada (0–100, vacío = automática)</label>
+        <input type="number" id="edit-custom-score" min="0" max="100" step="1" />
+      </div>
+      <div class="form-field">
+        <label for="edit-custom-hours">Horas estimadas personalizadas (vacío = HLTB)</label>
+        <input type="number" id="edit-custom-hours" min="0" max="2000" step="0.5" />
+      </div>
+      <div class="form-field">
+        <label for="edit-hours-played">Horas reales dedicadas</label>
+        <input type="number" id="edit-hours-played" min="0" max="5000" step="0.1" />
+      </div>
+      <div class="modal-actions">
+        <button id="btn-cancel-edit" class="btn btn-ghost">Cancelar</button>
+        <button id="btn-save-edit" class="btn btn-primary">Guardar cambios</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL: COMPLETAR O DESCARTAR -->
+  <div id="modal-finish" class="modal hidden">
+    <div class="modal-content">
+      <h3 id="finish-modal-title">Completar juego</h3>
+      <input type="hidden" id="finish-game-id" />
+      <input type="hidden" id="finish-target-status" />
+      <div class="form-row">
+        <div class="form-field">
+          <label for="finish-date">Fecha</label>
+          <input type="date" id="finish-date" />
+        </div>
+        <div class="form-field">
+          <label for="finish-hours">Horas dedicadas</label>
+          <input type="number" id="finish-hours" min="0" max="5000" step="0.1" />
+        </div>
+        <div class="form-field">
+          <label for="finish-score">Tu nota (0–10)</label>
+          <input type="number" id="finish-score" min="0" max="10" step="0.5" placeholder="Ej: 8.5" />
+        </div>
+      </div>
+      <div class="form-field">
+        <label for="finish-review">Notas finales / Reseña</label>
+        <textarea id="finish-review" rows="4" placeholder="Qué te ha parecido, puntos fuertes, por qué lo dejaste..."></textarea>
+      </div>
+      <div class="modal-actions">
+        <button id="btn-cancel-finish" class="btn btn-ghost">Cancelar</button>
+        <button id="btn-confirm-finish" class="btn btn-primary">Confirmar</button>
+      </div>
+    </div>
+  </div>
+
+  <script type="module" src="app.js"></script>
+</body>
+</html>
